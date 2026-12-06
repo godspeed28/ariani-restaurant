@@ -7,7 +7,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 csrf_verify();
 
 $id = (int) ($_POST['id'] ?? 0);
+$old = query('SELECT image_url FROM ads WHERE id = ?', 'i', [$id])[0]['image_url'] ?? null;
+
 $st = $conn->prepare("DELETE FROM ads WHERE id = ?");
 $st->bind_param('i', $id);
-$st->execute() ? flash_set('ok', 'Iklan berhasil dihapus.') : flash_set('err', 'Iklan gagal dihapus.');
+if ($st->execute()) {
+    remove_image($old);
+    flash_set('ok', 'Iklan berhasil dihapus.');
+} else {
+    flash_set('err', 'Iklan gagal dihapus.');
+}
 go('add_ad.php');

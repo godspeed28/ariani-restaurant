@@ -1,24 +1,38 @@
 <?php
 require_once __DIR__ . '/_layout.php';
 
-$daftar_stat = ['Sedang Diproses', 'Sedang Diantar', 'Selesai', 'Dibatalkan'];
-$daftar_bayar = ['Belum bayar', 'Sudah bayar', 'Kedaluwarsa'];
+$daftar_stat = ORDER_STAT;
+$daftar_bayar = PAY_STAT;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
     $id = (int) ($_POST['id_pesanan'] ?? 0);
-    $ok = false;
+    $msg = null;
 
-    if (isset($_POST['update_status']) && in_array($_POST['status'] ?? '', $daftar_stat, true)) {
-        $st = $conn->prepare("UPDATE sales_report SET stat = ? WHERE id = ?");
-        $st->bind_param('si', $_POST['status'], $id);
-        $ok = $st->execute();
+    if (isset($_POST['update_status'])) {
+        // Pembatalan mengembalikan stok; mengaktifkan kembali pesanan batal mengurangi stok lagi
+        $conn->begin_transaction();
+        $msg = order_line_set_stat($id, (string) ($_POST['status'] ?? ''));
+        $msg ? $conn->rollback() : $conn->commit();
+
+        if (!$msg && ($_POST['status'] ?? '') === 'Dibatalkan') {
+            $row = $conn->query('SELECT order_code, metode_pembayaran, status_pembayaran FROM sales_report WHERE id = ' . $id)->fetch_assoc();
+            if ($row && !empty($row['order_code']) && strpos((string) $row['metode_pembayaran'], 'Midtrans') === 0 && $row['status_pembayaran'] === 'Belum bayar') {
+                midtrans_cancel($row['order_code']);
+            }
+        }
     } elseif (isset($_POST['update_status_pembayaran']) && in_array($_POST['status_pembayaran'] ?? '', $daftar_bayar, true)) {
+        $bayar = $_POST['status_pembayaran'];
         $st = $conn->prepare("UPDATE sales_report SET status_pembayaran = ? WHERE id = ?");
-        $st->bind_param('si', $_POST['status_pembayaran'], $id);
-        $ok = $st->execute();
+        $st->bind_param('si', $bayar, $id);
+        if (!$st->execute()) {
+            $msg = 'Status gagal diperbarui. Coba lagi.';
+        }
+    } else {
+        $msg = 'Permintaan tidak valid.';
     }
-    $ok ? flash_set('ok', 'Status berhasil diperbarui.') : flash_set('err', 'Status gagal diperbarui. Coba lagi.');
+
+    $msg ? flash_set('err', $msg) : flash_set('ok', 'Status berhasil diperbarui.');
     go('orders.php');
 }
 

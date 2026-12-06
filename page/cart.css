@@ -418,3 +418,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; }
 }
+/* ---------- Pesan singkat ---------- */
+.notice { margin: 0 0 16px; padding: 12px 16px; border-radius: 12px; font-weight: 600; font-size: 14.5px; background: #eceae6; color: var(--ink); }
+.notice.ok { background: var(--ok-soft, #e3f5ea); color: var(--ok, #1c7c45); }
+.notice.err { background: var(--danger-soft, #fdecea); color: var(--danger, #b3261e); }

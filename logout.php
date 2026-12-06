@@ -1,13 +1,11 @@
 <?php
-session_start();
+require_once __DIR__ . '/includes/bootstrap.php';
+
 $_SESSION = [];
-session_unset();    // Menghapus semua data session
-session_destroy();  // Menghancurkan session
+if (ini_get('session.use_cookies')) {
+    $p = session_get_cookie_params();
+    setcookie(session_name(), '', time() - 3600, $p['path'], $p['domain'], $p['secure'], $p['httponly']);
+}
+session_destroy();
 
-// Hapus cookie
-setcookie('id', '', time() - 3600);
-setcookie('key', '', time() - 3600);
-setcookie('username', '', time() - 3600);
-
-header('Location: post_logout.php');  // Arahkan ke halaman awal setelah logout
-exit();
+go(url('post_logout.php'));

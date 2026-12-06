@@ -1,40 +1,9 @@
 <?php
-require 'functions.php';
-session_start();
+require_once __DIR__ . '/functions.php';
 
-// cek cookie
-if (isset($_COOKIE['id']) && isset($_COOKIE['key'])) {
-    $id = intval($_COOKIE['id']);
-    $key = $_COOKIE['key'];
+redirect_if_logged_in();
 
-    // ambil username berdasarkan id (prepared statement)
-    $stmt = $conn->prepare("SELECT username FROM users WHERE id = ?");
-    $stmt->bind_param('i', $id);
-    $stmt->execute();
-    $row = $stmt->get_result()->fetch_assoc();
-
-    // cek cookie dan username
-    if ($row && hash_equals(hash('sha256', $row['username']), (string) $key)) {
-        $_SESSION['role'] = true;
-    }
-}
-
-// Cegah pengguna yang sudah login mengakses halaman ini
-if (isset($_SESSION['role']) && !empty($_SESSION['role'])) {
-    if (!isset($_SESSION['role']) || $_SESSION['role'] != 'user') {
-        header('Location: admin/admin_dashboard.php');
-        exit();
-    } else {
-        header('Location: index.php');
-        exit();
-    }
-}
-
-// Cegah caching halaman
-header("Cache-Control: no-cache, must-revalidate");
-header("Expires: 0");
-header("Pragma: no-cache");
-
+header('Cache-Control: no-store, must-revalidate');
 ?>
 <!DOCTYPE html>
 <html lang="id">

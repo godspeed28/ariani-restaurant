@@ -1,15 +1,5 @@
 <?php
-session_start();
-
-$total_items = 0;
-
-if (isset($_SESSION['keranjang']) && is_array($_SESSION['keranjang'])) {
-    foreach ($_SESSION['keranjang'] as $item) {
-        if (is_array($item)) {
-            $total_items += (int) $item['kuantitas'];
-        }
-    }
-}
+require_once __DIR__ . '/../includes/bootstrap.php';
 
 header('Content-Type: text/plain; charset=utf-8');
-echo $total_items;
+echo cart_count();

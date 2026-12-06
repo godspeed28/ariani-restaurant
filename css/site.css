@@ -331,3 +331,14 @@ dialog::backdrop { background: rgba(20, 21, 24, .6); }
 .toast.ok i { color: #5fd08d; }
 .toast.bad i { color: #ff9a8f; }
 .toast.hide { opacity: 0; transform: translate(-50%, 12px); pointer-events: none; }
+/* ---------- Tambahan: kategori, aksi pesanan ---------- */
+.cats { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+.cats a { padding: 8px 18px; border-radius: 999px; background: #eceae6; color: var(--ink); font-weight: 700; font-size: 14px; text-decoration: none; }
+.cats a:hover { background: #e2dfd9; }
+.cats a.on { background: var(--brand); }
+.order-items { margin: 8px 0 0; padding-left: 18px; font-size: 14.5px; color: var(--ink-2); }
+.order-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; }
+.order-actions form { margin: 0; }
+.order-actions .order-del { border: 0; cursor: pointer; font-family: inherit; }
+.order-pay { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 16px; border-radius: 999px; background: var(--brand); color: var(--ink); font-weight: 700; font-size: 14px; text-decoration: none; }
+.order-pay:hover { background: var(--brand-hover); }

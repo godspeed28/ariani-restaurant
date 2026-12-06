@@ -1,63 +1,30 @@
 <?php
+require_once __DIR__ . '/../functions.php';
 
-require '../functions.php';
+require_user();
 
-session_start();
-
-// cek cookie
-if (isset($_COOKIE['id']) && isset($_COOKIE['key'])) {
-    $_SESSION['role'] = true;
+// Filter kategori (opsional)
+$kategori_aktif = (string) ($_GET['kategori'] ?? '');
+if (!in_array($kategori_aktif, MENU_KATEGORI, true)) {
+    $kategori_aktif = '';
 }
-if (!isset($_SESSION['role']) || $_SESSION['role'] != 'user') {
-    header('Location: ../post_logout.php');
-    exit();
-}
-if (isset($_SESSION['midtrans_success']) && $_SESSION['midtrans_success']) {
-    unset($_SESSION['midtrans_success']);
-    echo "<script>alert('Pembayaran berhasil! Terima kasih telah berbelanja.');</script>";
-}
+$menu = $kategori_aktif !== ''
+    ? query('SELECT * FROM menu WHERE kategori = ? ORDER BY id DESC', 's', [$kategori_aktif])
+    : query('SELECT * FROM menu ORDER BY id DESC');
 
-if (!function_exists('h')) {
-    function h($s)
-    {
-        return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
-    }
-}
+$user_pesanan = orders_for_user((int) $_SESSION['user_id']);
+$total_items = cart_count();
 
-function rp_fmt($angka)
-{
-    return 'Rp' . number_format((float) $angka, 0, ',', '.');
+// Notifikasi singkat (dari proses checkout, batal, hapus, atau redirect Midtrans)
+$flash = flash_get();
+if (!$flash && !empty($_GET['transaction_status'])) {
+    $flash = in_array($_GET['transaction_status'], ['settlement', 'capture'], true)
+        ? ['ok', 'Pembayaran diterima. Status pesanan akan diperbarui sebentar lagi.']
+        : ['info', 'Menunggu pembayaran. Selesaikan pembayaran melalui menu Pesanan.'];
 }
 
-$menu = query("SELECT * FROM menu ORDER BY id DESC");
-
-$user_pesanan = [];
-if (isset($_SESSION['user_id'])) {
-    $stmt = $conn->prepare("SELECT * FROM sales_report WHERE user_id = ? AND delete_at IS NULL ORDER BY id DESC");
-    $stmt->bind_param('i', $_SESSION['user_id']);
-    $stmt->execute();
-    $result = $stmt->get_result();
-    $user_pesanan = $result->fetch_all(MYSQLI_ASSOC);
-}
-
-// Jumlah item di keranjang (untuk badge)
-$total_items = 0;
-if (isset($_SESSION['keranjang']) && is_array($_SESSION['keranjang'])) {
-    foreach ($_SESSION['keranjang'] as $it) {
-        if (is_array($it)) $total_items += (int) $it['kuantitas'];
-    }
-}
-
-// Notifikasi singkat (mis. dari hapus.php)
-$flash = $_SESSION['flash'] ?? null;
-unset($_SESSION['flash']);
-
-// Iklan / promo aktif
-$ads = [];
-$res_ads = $conn->query("SELECT * FROM ads WHERE is_active = 1");
-if ($res_ads) {
-    while ($a = $res_ads->fetch_assoc()) $ads[] = $a;
-}
+// Iklan / promo yang masih aktif
+$ads = query('SELECT * FROM ads WHERE is_active = 1 AND end_date > NOW()');
 
 // Label status pesanan: [ikon, warna]
 $stat_map = [
@@ -71,7 +38,6 @@ $bayar_map = [
     'Sudah bayar' => ['check-circle-fill', 'ok'],
     'Kedaluwarsa' => ['exclamation-circle-fill', 'bad'],
 ];
-
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -127,6 +93,13 @@ $bayar_map = [
             </div>
         </div>
 
+        <nav class="cats" aria-label="Kategori menu">
+            <a href="menu.php"<?= $kategori_aktif === '' ? ' class="on" aria-current="true"' : ''; ?>>Semua</a>
+            <?php foreach (MENU_KATEGORI as $k): ?>
+                <a href="menu.php?kategori=<?= urlencode($k); ?>"<?= $kategori_aktif === $k ? ' class="on" aria-current="true"' : ''; ?>><?= h($k); ?></a>
+            <?php endforeach; ?>
+        </nav>
+
         <?php if ($ads): ?>
             <div class="promos">
                 <?php foreach ($ads as $ad): ?>
@@ -163,8 +136,8 @@ $bayar_map = [
                         <h3><?= h($row['nama']); ?></h3>
                         <p class="price"><?= rp_fmt($row['harga']); ?></p>
                         <form action="add_cart.php" method="POST">
+                            <?= csrf_field(); ?>
                             <input type="hidden" name="id_produk" value="<?= (int) $row['id']; ?>">
-                            <input type="hidden" name="stok" value="<?= $stok; ?>">
                             <div class="stepper">
                                 <button type="button" data-step="-1" aria-label="Kurangi jumlah"<?= $habis ? ' disabled' : ''; ?>>&minus;</button>
                                 <input type="number" name="kuantitas" value="1" min="1" max="<?= max(1, $stok); ?>" aria-label="Jumlah <?= h($row['nama']); ?>"<?= $habis ? ' disabled' : ''; ?>>
@@ -186,37 +159,57 @@ $bayar_map = [
             <button type="button" class="dlg-close" id="closeOrders" aria-label="Tutup"><i class="bi bi-x-lg"></i></button>
         </div>
         <div class="dlg-body">
-            <?php if (count($user_pesanan) > 0): ?>
-                <?php foreach ($user_pesanan as $pesanan):
-                    [$s_icon, $s_cls] = $stat_map[$pesanan['stat'] ?? ''] ?? ['circle', ''];
-                    [$b_icon, $b_cls] = $bayar_map[$pesanan['status_pembayaran'] ?? ''] ?? ['circle', ''];
-                    $bisa_hapus = ($pesanan['stat'] == 'Selesai' || $pesanan['stat'] == 'Dibatalkan' || $pesanan['status_pembayaran'] == 'Kedaluwarsa');
+            <?php if ($user_pesanan): ?>
+                <?php foreach ($user_pesanan as $g):
+                    [$s_icon, $s_cls] = $stat_map[$g['stat'] ?? ''] ?? ['circle', ''];
+                    [$b_icon, $b_cls] = $bayar_map[$g['bayar'] ?? ''] ?? ['circle', ''];
                 ?>
-                    <article class="order" id="pesanan-<?= (int) $pesanan['id']; ?>">
+                    <article class="order" id="pesanan-<?= h($g['key']); ?>">
                         <div class="order-top">
-                            <h3><?= h($pesanan['nama_produk']); ?></h3>
-                            <span class="total"><?= rp_fmt($pesanan['total_harga']); ?></span>
+                            <h3><?= $g['code'] ? h($g['code']) : h($g['lines'][0]['nama_produk']); ?></h3>
+                            <span class="total"><?= rp_fmt($g['total']); ?></span>
                         </div>
+                        <ul class="order-items">
+                            <?php foreach ($g['lines'] as $l): ?>
+                                <li><?= (int) $l['kuantitas']; ?>&times; <?= h($l['nama_produk']); ?></li>
+                            <?php endforeach; ?>
+                        </ul>
                         <div class="chips">
-                            <span class="chip <?= $s_cls; ?>"><i class="bi bi-<?= $s_icon; ?>"></i> <?= h($pesanan['stat']); ?></span>
-                            <span class="chip <?= $b_cls; ?>"><i class="bi bi-<?= $b_icon; ?>"></i> <?= h($pesanan['status_pembayaran']); ?></span>
+                            <span class="chip <?= $s_cls; ?>"><i class="bi bi-<?= $s_icon; ?>"></i> <?= h($g['stat']); ?></span>
+                            <span class="chip <?= $b_cls; ?>"><i class="bi bi-<?= $b_icon; ?>"></i> <?= h($g['bayar']); ?></span>
                         </div>
                         <dl>
                             <dt>Penerima</dt>
-                            <dd><?= h($pesanan['nama_penerima']); ?></dd>
+                            <dd><?= h($g['penerima']); ?></dd>
                             <dt>Alamat</dt>
-                            <dd><?= h($pesanan['alamat']); ?></dd>
+                            <dd><?= h($g['alamat']); ?></dd>
                             <dt>Pembayaran</dt>
-                            <dd><?= h($pesanan['metode_pembayaran']); ?></dd>
+                            <dd><?= h($g['metode']); ?></dd>
                             <dt>Tanggal</dt>
-                            <dd><?= h($pesanan['tanggal_transaksi']); ?></dd>
+                            <dd><?= h($g['tanggal']); ?></dd>
                         </dl>
-                        <?php if ($bisa_hapus): ?>
-                            <a href="hapus.php?id=<?= (int) $pesanan['id']; ?>" class="order-del" onclick="return confirm('Hapus pesanan ini dari riwayat?');"><i class="bi bi-trash3"></i> Hapus</a>
-                        <?php endif; ?>
+                        <div class="order-actions">
+                            <?php if (order_group_payable($g) && !empty($g['snap_token'])): ?>
+                                <a class="order-pay" href="bayar.php?order=<?= urlencode($g['code']); ?>"><i class="bi bi-wallet2"></i> Bayar sekarang</a>
+                            <?php endif; ?>
+                            <?php if (order_group_cancellable($g)): ?>
+                                <form method="post" action="batal.php" onsubmit="return confirm('Batalkan pesanan ini?');">
+                                    <?= csrf_field(); ?>
+                                    <input type="hidden" name="key" value="<?= h($g['key']); ?>">
+                                    <button type="submit" class="order-del"><i class="bi bi-x-circle"></i> Batalkan</button>
+                                </form>
+                            <?php endif; ?>
+                            <?php if (order_group_deletable($g)): ?>
+                                <form method="post" action="hapus.php" onsubmit="return confirm('Hapus pesanan ini dari riwayat?');">
+                                    <?= csrf_field(); ?>
+                                    <input type="hidden" name="key" value="<?= h($g['key']); ?>">
+                                    <button type="submit" class="order-del"><i class="bi bi-trash3"></i> Hapus</button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
                     </article>
                 <?php endforeach; ?>
-                <p class="dlg-note">Ongkos kirim: Rp7.000</p>
+                <p class="dlg-note">Ongkos kirim: <?= rp_fmt(shipping_fee()); ?> per pesanan</p>
             <?php else: ?>
                 <div class="dlg-empty"><i class="bi bi-receipt"></i>Anda belum memiliki pesanan.</div>
             <?php endif; ?>
@@ -248,9 +241,9 @@ $bayar_map = [
     </footer>
 
     <?php if ($flash): ?>
-        <div class="toast <?= h($flash['type']); ?>" id="toast" role="status">
-            <i class="bi bi-<?= $flash['type'] === 'ok' ? 'check-circle-fill' : 'exclamation-circle-fill'; ?>"></i>
-            <?= h($flash['msg']); ?>
+        <div class="toast <?= $flash[0] === 'ok' ? 'ok' : 'bad'; ?>" id="toast" role="status">
+            <i class="bi bi-<?= $flash[0] === 'ok' ? 'check-circle-fill' : 'exclamation-circle-fill'; ?>"></i>
+            <?= h($flash[1]); ?>
         </div>
         <script>setTimeout(function () { var t = document.getElementById('toast'); if (t) t.classList.add('hide'); }, 4000);</script>
     <?php endif; ?>

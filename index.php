@@ -1,40 +1,13 @@
 <?php
-require 'functions.php';
-session_start();
+require_once __DIR__ . '/functions.php';
 
-if (!isset($_SESSION['role']) || $_SESSION['role'] != 'user') {
-    header('Location: post_logout.php');
-    exit();
-}
+require_user();
 
-if (!function_exists('h')) {
-    function h($s)
-    {
-        return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
-    }
-}
+// Iklan / promo yang masih aktif
+$ads = query('SELECT * FROM ads WHERE is_active = 1 AND end_date > NOW()');
 
-// Iklan / promo aktif
-$ads = [];
-$result = $conn->query("SELECT * FROM ads WHERE is_active = 1");
-if ($result) {
-    while ($a = $result->fetch_assoc()) $ads[] = $a;
-}
-
-// Nama pengguna untuk sapaan
-if (isset($_COOKIE['id']) && isset($_COOKIE['key'])) {
-    $nama_user = $_COOKIE['username'] ?? '';
-} else {
-    $nama_user = $_SESSION['username'] ?? '';
-}
-
-// Jumlah item di keranjang (untuk badge)
-$total_items = 0;
-if (isset($_SESSION['keranjang']) && is_array($_SESSION['keranjang'])) {
-    foreach ($_SESSION['keranjang'] as $it) {
-        if (is_array($it)) $total_items += (int) $it['kuantitas'];
-    }
-}
+$nama_user = $_SESSION['username'] ?? '';
+$total_items = cart_count();
 ?>
 <!DOCTYPE html>
 <html lang="id">

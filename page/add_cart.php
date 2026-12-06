@@ -1,73 +1,50 @@
 <?php
-session_start();
-require '../functions.php';
+require_once __DIR__ . '/../functions.php';
 
-if (!isset($_SESSION['role']) || $_SESSION['role'] != 'user') {
-    header('Location: ../post_logout.php');
-    exit();
-}
-
-function rp_fmt($angka)
-{
-    return 'Rp' . number_format((float) $angka, 0, ',', '.');
-}
+require_user();
 
 // Tambah produk ke keranjang
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $id_produk = intval($_POST['id_produk']);
-    $kuantitas = max(1, intval($_POST['kuantitas']));
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
+    $id_produk = (int) ($_POST['id_produk'] ?? 0);
+    $kuantitas = max(1, (int) ($_POST['kuantitas'] ?? 1));
 
-    $sql = "SELECT nama, harga, stok FROM menu WHERE id = ?";
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param('i', $id_produk);
-    $stmt->execute();
-    $result = $stmt->get_result();
-
-    if ($result->num_rows == 0) {
-        echo "<script>alert('Produk tidak ditemukan.'); window.location.href = 'menu.php';</script>";
-        exit;
+    $produk = find_menu($id_produk);
+    if (!$produk) {
+        flash_set('err', 'Produk tidak ditemukan.');
+        go('menu.php');
     }
 
-    $produk = $result->fetch_assoc();
-    $stok = intval($produk['stok']);
-
+    $stok = (int) $produk['stok'];
     if ($stok < 1) {
-        echo "<script>alert('Stok " . htmlspecialchars($produk['nama'], ENT_QUOTES) . " sedang habis.'); window.location.href = 'menu.php';</script>";
-        exit;
+        flash_set('err', 'Stok ' . $produk['nama'] . ' sedang habis.');
+        go('menu.php');
     }
 
-    if (!isset($_SESSION['keranjang']) || !is_array($_SESSION['keranjang'])) {
-        $_SESSION['keranjang'] = [];
-    }
-
-    $sudah_ada = (isset($_SESSION['keranjang'][$id_produk]) && is_array($_SESSION['keranjang'][$id_produk]))
-        ? intval($_SESSION['keranjang'][$id_produk]['kuantitas'])
-        : 0;
+    $keranjang = cart_get();
+    $sudah_ada = (int) ($keranjang[$id_produk]['kuantitas'] ?? 0);
 
     // Jumlah di keranjang tidak boleh melebihi stok
     $kuantitas_baru = min($sudah_ada + $kuantitas, $stok);
+    if ($sudah_ada + $kuantitas > $stok) {
+        flash_set('info', 'Jumlah ' . $produk['nama'] . ' disesuaikan dengan stok yang tersedia (' . $stok . ').');
+    }
 
     $_SESSION['keranjang'][$id_produk] = [
         'nama' => $produk['nama'],
         'harga' => $produk['harga'],
-        'kuantitas' => $kuantitas_baru
+        'kuantitas' => $kuantitas_baru,
     ];
 
     // Cegah produk tertambah dua kali saat halaman di-refresh
-    header('Location: add_cart.php');
-    exit;
+    go('add_cart.php');
 }
 
-// Siapkan data tampilan
-$keranjang = (isset($_SESSION['keranjang']) && is_array($_SESSION['keranjang'])) ? $_SESSION['keranjang'] : [];
-$grand_total = 0;
-$jumlah_item = 0;
-foreach ($keranjang as $item) {
-    if (!is_array($item)) continue;
-    $grand_total += $item['harga'] * $item['kuantitas'];
-    $jumlah_item += $item['kuantitas'];
-}
-$ongkir = 7000;
+$keranjang = cart_get();
+$grand_total = cart_subtotal();
+$jumlah_item = cart_count();
+$ongkir = shipping_fee();
+$flash = flash_get();
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -96,6 +73,7 @@ $ongkir = 7000;
     </header>
 
     <main class="wrap">
+        <?php if ($flash): ?><div class="notice <?= h($flash[0]); ?>" role="status"><?= h($flash[1]); ?></div><?php endif; ?>
         <div class="page-head">
             <div>
                 <h1>Keranjang</h1>
@@ -119,14 +97,15 @@ $ongkir = 7000;
                     ?>
                         <article class="cart-row">
                             <div class="cart-info">
-                                <h2 class="item-name"><?= htmlspecialchars($item['nama']); ?></h2>
+                                <h2 class="item-name"><?= h($item['nama']); ?></h2>
                                 <p class="item-unit"><?= rp_fmt($item['harga']); ?> per porsi</p>
                             </div>
                             <div class="qty" aria-label="Jumlah <?= (int) $item['kuantitas']; ?>">&times; <?= (int) $item['kuantitas']; ?></div>
                             <div class="line-total"><?= rp_fmt($total_harga); ?></div>
                             <form method="post" action="remove_cart.php">
+                                <?= csrf_field(); ?>
                                 <input type="hidden" name="id_produk" value="<?= (int) $id; ?>">
-                                <button type="submit" class="remove" aria-label="Hapus <?= htmlspecialchars($item['nama']); ?> dari keranjang">
+                                <button type="submit" class="remove" aria-label="Hapus <?= h($item['nama']); ?> dari keranjang">
                                     <i class="bi bi-trash3"></i>
                                 </button>
                             </form>

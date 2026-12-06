@@ -1,19 +1,12 @@
 <?php
-session_start();
+require_once __DIR__ . '/../includes/bootstrap.php';
 
-if (!isset($_SESSION['role']) || $_SESSION['role'] != 'user') {
-    header('Location: ../post_logout.php');
-    exit();
+require_user();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
+    $id_produk = (int) ($_POST['id_produk'] ?? 0);
+    unset($_SESSION['keranjang'][$id_produk]);
 }
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $id_produk = intval($_POST['id_produk'] ?? 0);
-
-    if (isset($_SESSION['keranjang'][$id_produk])) {
-        unset($_SESSION['keranjang'][$id_produk]);
-    }
-}
-
-// Kembali ke keranjang; item yang dihapus langsung hilang dari daftar
-header('Location: add_cart.php');
-exit;
+go('add_cart.php');

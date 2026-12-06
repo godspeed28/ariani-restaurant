@@ -1,63 +1,44 @@
 <?php
-session_start();  // Memulai session untuk login
-require 'functions.php';
+require_once __DIR__ . '/functions.php';
 
-// Cegah pengguna yang sudah login mengakses halaman ini
-if (isset($_SESSION['role']) && !empty($_SESSION['role'])) {
-    if (!isset($_SESSION['role']) || $_SESSION['role'] != 'user') {
-        header('Location: admin/admin_dashboard.php');
-        exit();
-    } else {
-        header('Location: index.php');
-        exit();
-    }
-}
+redirect_if_logged_in();
 
-// Cegah caching halaman login
-header("Cache-Control: no-cache, must-revalidate");
-header("Expires: 0");
-header("Pragma: no-cache");
-
-if (!function_exists('h')) {
-    function h($s)
-    {
-        return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
-    }
-}
+header('Cache-Control: no-store, must-revalidate');
 
 $error = '';
 $username = '';
 
-// Pesan sukses dari halaman daftar
+// Pesan sukses dari halaman daftar / reset password
 $info = $_SESSION['flash_auth'] ?? '';
 unset($_SESSION['flash_auth']);
 
-// Proses login
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = trim($_POST['username'] ?? '');
     $password = $_POST['password'] ?? '';
 
-    // Cari user (prepared statement, aman dari SQL injection)
-    $stmt = $conn->prepare("SELECT * FROM users WHERE username = ? AND role = 'user'");
-    $stmt->bind_param('s', $username);
-    $stmt->execute();
-    $result = $stmt->get_result();
+    if (!csrf_valid()) {
+        $error = 'Sesi formulir kedaluwarsa. Muat ulang halaman, lalu coba lagi.';
+    } elseif (throttle_blocked('user_login', 8, 600)) {
+        $error = 'Terlalu banyak percobaan. Coba lagi dalam beberapa menit.';
+    } else {
+        $stmt = $conn->prepare("SELECT id, username, password FROM users WHERE username = ? AND role = 'user'");
+        $stmt->bind_param('s', $username);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
 
-    if ($result->num_rows > 0) {
-        $row = $result->fetch_assoc();
-        if (password_verify($password, $row['password'])) {
+        if ($row && password_verify($password, $row['password'])) {
             session_regenerate_id(true);
-            $_SESSION['user_id'] = $row['id'];
+            $_SESSION['user_id'] = (int) $row['id'];
             $_SESSION['username'] = $row['username'];
             $_SESSION['role'] = 'user';
-
-            header('Location: index.php');
-            exit();
+            throttle_clear('user_login');
+            go(url('index.php'));
         }
-    }
 
-    // Pesan sengaja sama agar tidak membocorkan username mana yang terdaftar
-    $error = 'Username atau password salah.';
+        throttle_hit('user_login');
+        // Pesan sengaja sama agar tidak membocorkan username mana yang terdaftar
+        $error = 'Username atau password salah.';
+    }
 }
 ?>
 <!DOCTYPE html>
@@ -100,6 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 <?php endif; ?>
 
                 <form method="POST" action="login.php">
+                    <?= csrf_field(); ?>
                     <div class="field">
                         <label for="username">Username</label>
                         <div class="control"><input type="text" id="username" name="username" value="<?= h($username); ?>" placeholder="Username Anda" autocomplete="username" required<?= $username === '' ? ' autofocus' : ''; ?>></div>
@@ -111,6 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                             <button type="button" class="toggle-pw" aria-label="Tampilkan password" aria-pressed="false"><i class="bi bi-eye"></i></button>
                         </div>
                     </div>
+                    <p class="switch" style="text-align:right;margin:-4px 0 12px"><a href="forgot_password.php">Lupa password?</a></p>
                     <button type="submit" class="btn btn-primary">Masuk</button>
                 </form>
 

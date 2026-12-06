@@ -1,8 +1,7 @@
-composer.lock
-composer.phar
-vendor/
+config/config.local.php
+.env
 .idea
-.DS_STORE
-phpunit.xml
-testing.php
-page/proses_checkout.php
+.DS_Store
+.vscode/
+vendor/
+storage/*.log

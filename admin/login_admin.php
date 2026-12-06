@@ -1,10 +1,6 @@
 <?php
 require_once __DIR__ . '/../functions.php';
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
-
 header('Cache-Control: no-store, must-revalidate');
 
 if (($_SESSION['role'] ?? '') === 'admin') {
@@ -19,9 +15,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = trim($_POST['username'] ?? '');
     $password = $_POST['password'] ?? '';
 
-    // Batasi percobaan: 5 kali gagal, tunggu 60 detik
-    if (($_SESSION['lock_until'] ?? 0) > time()) {
-        $error = 'Terlalu banyak percobaan. Coba lagi dalam satu menit.';
+    if (!csrf_valid()) {
+        $error = 'Sesi formulir kedaluwarsa. Muat ulang halaman.';
+    } elseif (throttle_blocked('admin_login', 5, 300)) {
+        // 5 kali gagal dari satu IP: tunggu 5 menit
+        $error = 'Terlalu banyak percobaan. Coba lagi dalam beberapa menit.';
     } else {
         $st = $conn->prepare("SELECT id, username, email, password FROM users WHERE username = ? AND role = 'admin' LIMIT 1");
         $st->bind_param('s', $username);
@@ -34,20 +32,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['username'] = $row['username'];
             $_SESSION['email'] = $row['email'];
             $_SESSION['role'] = 'admin';
-            unset($_SESSION['gagal'], $_SESSION['lock_until']);
+            throttle_clear('admin_login');
             header('Location: admin_dashboard.php');
             exit();
         }
 
-        $_SESSION['gagal'] = ($_SESSION['gagal'] ?? 0) + 1;
-        if ($_SESSION['gagal'] >= 5) {
-            $_SESSION['lock_until'] = time() + 60;
-            $_SESSION['gagal'] = 0;
-        }
+        throttle_hit('admin_login');
         $error = 'Username atau password salah.';
     }
 }
-function h($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); }
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -86,6 +79,7 @@ function h($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); }
         <p>Gunakan username dan password admin Anda.</p>
         <?php if ($error): ?><div class="error" role="alert"><?= h($error) ?></div><?php endif; ?>
         <form method="post" autocomplete="on">
+            <?= csrf_field() ?>
             <label for="username">Username</label>
             <input type="text" id="username" name="username" value="<?= h($username) ?>" autocomplete="username" required autofocus>
             <label for="password">Password</label>

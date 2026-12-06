@@ -1,36 +1,31 @@
 <?php
+/** Sembunyikan pesanan yang sudah selesai/dibatalkan dari riwayat pelanggan (soft delete). */
+require_once __DIR__ . '/../functions.php';
 
-session_start();
+require_user();
 
-require '../functions.php';
-
-if (!isset($_SESSION['role']) || $_SESSION['role'] != 'user') {
-    header('Location: ../post_logout.php');
-    exit();
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    go('menu.php');
 }
+csrf_verify();
 
-$id = intval($_GET['id'] ?? 0);
-$berhasil = false;
+$userId = (int) $_SESSION['user_id'];
+$key = (string) ($_POST['key'] ?? '');
 
-if ($id > 0) {
-    // Pastikan pesanan ini milik pengguna yang sedang login
-    $milik_sendiri = true;
-    if (isset($_SESSION['user_id'])) {
-        $stmt = $conn->prepare("SELECT id FROM sales_report WHERE id = ? AND user_id = ?");
-        $stmt->bind_param('ii', $id, $_SESSION['user_id']);
-        $stmt->execute();
-        $milik_sendiri = $stmt->get_result()->num_rows > 0;
-    }
-
-    if ($milik_sendiri && hapus_pesan($id) > 0) {
-        $berhasil = true;
-    }
+if (strpos($key, 'row') === 0) {
+    $st = db()->prepare("UPDATE sales_report SET delete_at = NOW()
+        WHERE id = ? AND user_id = ? AND (stat IN ('Selesai','Dibatalkan') OR status_pembayaran = 'Kedaluwarsa')");
+    $id = (int) substr($key, 3);
+    $st->bind_param('ii', $id, $userId);
+} else {
+    $st = db()->prepare("UPDATE sales_report SET delete_at = NOW()
+        WHERE order_code = ? AND user_id = ? AND (stat IN ('Selesai','Dibatalkan') OR status_pembayaran = 'Kedaluwarsa')");
+    $st->bind_param('si', $key, $userId);
 }
+$st->execute();
 
-// Pesan ditampilkan sebagai notifikasi di menu.php
-$_SESSION['flash'] = $berhasil
-    ? ['type' => 'ok', 'msg' => 'Pesanan berhasil dihapus dari riwayat.']
-    : ['type' => 'bad', 'msg' => 'Pesanan gagal dihapus. Coba lagi.'];
+$st->affected_rows > 0
+    ? flash_set('ok', 'Pesanan berhasil dihapus dari riwayat.')
+    : flash_set('err', 'Pesanan gagal dihapus. Coba lagi.');
 
-header('Location: menu.php');
-exit;
+go('menu.php');

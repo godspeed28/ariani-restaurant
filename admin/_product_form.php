@@ -9,15 +9,14 @@ $edit = !empty($menu);
         <?= csrf_field() ?>
         <?php if ($edit): ?>
             <input type="hidden" name="id" value="<?= (int) $menu['id'] ?>">
-            <input type="hidden" name="gambarLama" value="<?= e($menu['gambar']) ?>">
-        <?php endif; ?>
+                    <?php endif; ?>
 
         <div class="grid-2">
             <div class="field"><label for="nama">Nama menu</label><input type="text" id="nama" name="nama" class="input" value="<?= e($menu['nama'] ?? '') ?>" placeholder="Contoh: Nasi goreng" required></div>
             <div class="field">
                 <label for="kategori">Kategori</label>
                 <select id="kategori" name="kategori" class="input" required>
-                    <?php foreach (['Makanan', 'Minuman', 'Camilan'] as $k): ?>
+                    <?php foreach (MENU_KATEGORI as $k): ?>
                         <option <?= ($menu['kategori'] ?? '') === $k ? 'selected' : '' ?>><?= $k ?></option>
                     <?php endforeach; ?>
                 </select>
@@ -29,7 +28,7 @@ $edit = !empty($menu);
         <div class="field">
             <label for="gambar">Gambar</label>
             <?php if ($edit): ?><img id="currentImage" class="img-preview" style="margin:0 0 10px" src="../img/<?= e($menu['gambar']) ?>" alt="Gambar saat ini"><?php endif; ?>
-            <input type="file" id="gambar" name="gambar" class="input" accept="image/*" <?= $edit ? '' : 'required' ?> onchange="previewImage(event)">
+            <input type="file" id="gambar" name="gambar" class="input" accept="image/jpeg,image/png,image/webp" <?= $edit ? '' : 'required' ?> onchange="previewImage(event)">
             <?php if ($edit): ?><div class="hint">Kosongkan jika tidak ingin mengganti gambar.</div><?php endif; ?>
             <img id="preview" class="img-preview" alt="Pratinjau gambar baru" hidden>
         </div>

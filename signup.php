@@ -1,90 +1,61 @@
 <?php
-require 'functions.php';
-session_start();
+require_once __DIR__ . '/functions.php';
 
-// Cegah pengguna yang sudah login mengakses halaman ini
-if (isset($_SESSION['role']) && !empty($_SESSION['role'])) {
-    if (!isset($_SESSION['role']) || $_SESSION['role'] != 'user') {
-        header('Location: admin/admin_dashboard.php');
-        exit();
-    } else {
-        header('Location: index.php');
-        exit();
-    }
-}
+redirect_if_logged_in();
 
-// Cegah caching halaman
-header("Cache-Control: no-cache, must-revalidate");
-header("Expires: 0");
-header("Pragma: no-cache");
-
-if (!function_exists('h')) {
-    function h($s)
-    {
-        return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
-    }
-}
-
-// Fungsi untuk mendeteksi elemen HTML dalam input
-function containsHtmlTags($input)
-{
-    return preg_match('/<.*?>/', $input);
-}
+header('Cache-Control: no-store, must-revalidate');
 
 $errors = [];
 $username = '';
 $email = '';
 
-// Proses sign up
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = trim($_POST['username'] ?? '');
     $email = trim($_POST['email'] ?? '');
     $password = $_POST['password'] ?? '';
 
-    if (containsHtmlTags($username) || containsHtmlTags($email) || containsHtmlTags($password)) {
-        $errors[] = 'Input tidak boleh mengandung elemen HTML.';
+    if (!csrf_valid()) {
+        $errors[] = 'Sesi formulir kedaluwarsa. Muat ulang halaman, lalu coba lagi.';
+    } elseif (throttle_blocked('signup', 5, 3600)) {
+        $errors[] = 'Terlalu banyak pendaftaran dari jaringan ini. Coba lagi nanti.';
     } else {
-        if (preg_match("/[^a-zA-Z0-9]/", $username)) {
-            $errors[] = 'Username hanya boleh berisi huruf dan angka.';
+        if (!preg_match('/^[a-zA-Z0-9]{3,15}$/', $username)) {
+            $errors[] = 'Username harus 3-15 karakter dan hanya berisi huruf dan angka.';
         }
-        if (strlen($username) < 3 || strlen($username) > 15) {
-            $errors[] = 'Username harus 3-15 karakter.';
-        }
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100) {
             $errors[] = 'Format email tidak valid.';
         }
-        if ($password === '') {
-            $errors[] = 'Password tidak boleh kosong.';
+        if (strlen($password) < 6) {
+            $errors[] = 'Password minimal 6 karakter.';
         }
-    }
 
-    if (!$errors) {
-        // Cek apakah username atau email sudah ada (prepared statement)
-        $stmt = $conn->prepare("SELECT username, email FROM users WHERE username = ? OR email = ?");
-        $stmt->bind_param('ss', $username, $email);
-        $stmt->execute();
-        $result_check = $stmt->get_result();
-
-        while ($row = $result_check->fetch_assoc()) {
-            if ($row['username'] === $username && !in_array('Username sudah terdaftar. Pilih username lain.', $errors)) {
+        if (!$errors) {
+            $stmt = $conn->prepare('SELECT username, email FROM users WHERE username = ? OR email = ?');
+            $stmt->bind_param('ss', $username, $email);
+            $stmt->execute();
+            $dupU = $dupE = false;
+            foreach ($stmt->get_result() as $row) {
+                $dupU = $dupU || strcasecmp($row['username'], $username) === 0;
+                $dupE = $dupE || strcasecmp($row['email'], $email) === 0;
+            }
+            if ($dupU) {
                 $errors[] = 'Username sudah terdaftar. Pilih username lain.';
             }
-            if ($row['email'] === $email && !in_array('Email sudah terdaftar. Gunakan email lain.', $errors)) {
+            if ($dupE) {
                 $errors[] = 'Email sudah terdaftar. Gunakan email lain.';
             }
         }
-    }
 
-    if (!$errors) {
-        $hash = password_hash($password, PASSWORD_DEFAULT);
-        $stmt = $conn->prepare("INSERT INTO users (username, email, password) VALUES (?, ?, ?)");
-        $stmt->bind_param('sss', $username, $email, $hash);
+        if (!$errors) {
+            $hash = password_hash($password, PASSWORD_DEFAULT);
+            $stmt = $conn->prepare("INSERT INTO users (username, email, password, role) VALUES (?, ?, ?, 'user')");
+            $stmt->bind_param('sss', $username, $email, $hash);
 
-        if ($stmt->execute()) {
-            $_SESSION['flash_auth'] = 'Akun berhasil dibuat. Silakan masuk.';
-            header('Location: login.php');
-            exit();
-        } else {
+            if ($stmt->execute()) {
+                throttle_hit('signup');
+                $_SESSION['flash_auth'] = 'Akun berhasil dibuat. Silakan masuk.';
+                go(url('login.php'));
+            }
             $errors[] = 'Pendaftaran gagal. Coba lagi beberapa saat lagi.';
         }
     }
@@ -126,12 +97,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     <div class="alert" role="alert">
                         <i class="bi bi-exclamation-circle-fill"></i>
                         <ul>
-                            <?php foreach ($errors as $e): ?><li><?= h($e); ?></li><?php endforeach; ?>
+                            <?php foreach ($errors as $msg): ?><li><?= h($msg); ?></li><?php endforeach; ?>
                         </ul>
                     </div>
                 <?php endif; ?>
 
                 <form method="POST" action="signup.php">
+                    <?= csrf_field(); ?>
                     <div class="field">
                         <label for="username">Username</label>
                         <div class="control"><input type="text" id="username" name="username" value="<?= h($username); ?>" placeholder="Contoh: aryani21" minlength="3" maxlength="15" pattern="[A-Za-z0-9]{3,15}" autocomplete="username" required autofocus></div>
@@ -144,7 +116,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     <div class="field">
                         <label for="password">Password</label>
                         <div class="control has-btn">
-                            <input type="password" id="password" name="password" placeholder="Buat password" autocomplete="new-password" required>
+                            <input type="password" id="password" name="password" placeholder="Buat password" minlength="6" autocomplete="new-password" required>
                             <button type="button" class="toggle-pw" aria-label="Tampilkan password" aria-pressed="false"><i class="bi bi-eye"></i></button>
                         </div>
                     </div>

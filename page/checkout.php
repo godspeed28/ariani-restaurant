@@ -1,106 +1,47 @@
 <?php
+require_once __DIR__ . '/../functions.php';
 
-require '../functions.php';
+require_user();
 
-session_start();
-
-if (!isset($_SESSION['role']) || $_SESSION['role'] != 'user') {
-    header('Location: ../post_logout.php');
-    exit();
+$keranjang = cart_get();
+if (!$keranjang) {
+    flash_set('info', 'Keranjang belanja kosong.');
+    go('menu.php');
 }
 
-if (empty($_SESSION['keranjang'])) {
-    echo "<script>alert('Keranjang belanja kosong.'); window.location.href = 'menu.php';</script>";
-    exit;
-}
-
-function rp_fmt($angka)
-{
-    return 'Rp' . number_format((float) $angka, 0, ',', '.');
-}
-
-$servername = "localhost";
-$username = "root";
-$password = "";
-$dbname = "db_resto";
-
-$conn = new mysqli($servername, $username, $password, $dbname);
-
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
-}
-
-$keranjang = $_SESSION['keranjang'];
-$stok_kurang = [];
-
-// Periksa stok produk
-foreach ($keranjang as $id_produk => $item) {
-    $sql = "SELECT stok FROM menu WHERE id = ?";
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param('i', $id_produk);
-    $stmt->execute();
-    $result = $stmt->get_result();
-
-    if ($result->num_rows > 0) {
-        $produk = $result->fetch_assoc();
-        $stok_tersedia = intval($produk['stok']);
-
-        if ($item['kuantitas'] > $stok_tersedia) {
-            $stok_kurang[] = [
-                'nama' => $item['nama'],
-                'kuantitas_diminta' => $item['kuantitas'],
-                'stok_tersedia' => $stok_tersedia,
-            ];
-        }
-    }
-}
-
-if (!empty($stok_kurang)) {
-    unset($_SESSION['keranjang']);
-    echo "<script>alert('Beberapa produk melebihi stok yang tersedia. Mohon periksa kembali.');
-    window.location.href = 'menu.php';</script>";
-    $conn->close();
-    exit;
-}
-
-// Ambil harga terbaru dari database untuk setiap item
+// Harga dan stok selalu diambil ulang dari database, bukan dari sesi
 $rows = [];
 $total = 0;
 $jumlah_item = 0;
+$masalah = [];
 
 foreach ($keranjang as $id_produk => $item) {
-    $sql = "SELECT * FROM menu WHERE id = ?";
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param('i', $id_produk);
-    $stmt->execute();
-    $result = $stmt->get_result();
-
-    if ($result->num_rows > 0) {
-        $produk = $result->fetch_assoc();
-        $harga_produk = (float) $produk['harga'];
-        $kuantitas = (int) $item['kuantitas'];
-        $total_harga = $harga_produk * $kuantitas;
-        $total += $total_harga;
-        $jumlah_item += $kuantitas;
-
-        $rows[] = [
-            'nama' => htmlspecialchars($produk['nama']),
-            'harga' => $harga_produk,
-            'kuantitas' => $kuantitas,
-            'total' => $total_harga,
-        ];
+    $produk = find_menu($id_produk);
+    if (!$produk) {
+        $masalah[] = $item['nama'] . ' sudah tidak tersedia.';
+        continue;
     }
+    $kuantitas = (int) $item['kuantitas'];
+    if ($kuantitas > (int) $produk['stok']) {
+        $masalah[] = $produk['nama'] . ': stok tersisa ' . (int) $produk['stok'] . ', di keranjang ' . $kuantitas . '.';
+        continue;
+    }
+    $harga_produk = (float) $produk['harga'];
+    $total_harga = $harga_produk * $kuantitas;
+    $total += $total_harga;
+    $jumlah_item += $kuantitas;
+    $rows[] = ['nama' => $produk['nama'], 'harga' => $harga_produk, 'kuantitas' => $kuantitas, 'total' => $total_harga];
 }
 
-if (empty($rows)) {
-    echo "<script>alert('Produk di keranjang sudah tidak tersedia.'); window.location.href = 'menu.php';</script>";
-    $conn->close();
-    exit;
+if ($masalah) {
+    flash_set('err', 'Periksa keranjang Anda. ' . implode(' ', $masalah));
+    go('add_cart.php');
 }
 
-$ongkir = 7000;
+$ongkir = shipping_fee();
 $total_semua = $total + $ongkir;
-$_SESSION['total_pembayaran'] = $total_semua;
+$flash = flash_get();
+$pakai_midtrans = midtrans_enabled();
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -129,6 +70,7 @@ $_SESSION['total_pembayaran'] = $total_semua;
     </header>
 
     <main class="wrap">
+        <?php if ($flash): ?><div class="notice <?= h($flash[0]); ?>" role="status"><?= h($flash[1]); ?></div><?php endif; ?>
         <div class="page-head">
             <div>
                 <h1>Checkout</h1>
@@ -143,6 +85,7 @@ $_SESSION['total_pembayaran'] = $total_semua;
 
         <div class="layout">
             <form action="proses_checkout.php" method="POST" class="panel form-panel" id="formCheckout">
+                <?= csrf_field(); ?>
                 <fieldset class="fsec">
                     <legend>Penerima</legend>
                     <div class="field">
@@ -151,7 +94,7 @@ $_SESSION['total_pembayaran'] = $total_semua;
                     </div>
                     <div class="field">
                         <label for="telepon">Nomor telepon</label>
-                        <input type="tel" id="telepon" name="telepon" placeholder="08xxxxxxxxxx" inputmode="tel" autocomplete="tel" required>
+                        <input type="tel" id="telepon" name="telepon" placeholder="08xxxxxxxxxx" inputmode="tel" pattern="[0-9+ \-]{9,16}" autocomplete="tel" required>
                     </div>
                 </fieldset>
 
@@ -167,7 +110,7 @@ $_SESSION['total_pembayaran'] = $total_semua;
                     <legend>Metode pembayaran</legend>
                     <div class="pay-grid">
                         <div class="pay">
-                            <input type="radio" id="pay_cod" name="metode_pembayaran" value="COD" required>
+                            <input type="radio" id="pay_cod" name="metode_pembayaran" value="cod" required>
                             <label class="opt" for="pay_cod">
                                 <i class="bi bi-cash-coin"></i>
                                 <strong>Bayar di tempat (COD)</strong>
@@ -175,11 +118,11 @@ $_SESSION['total_pembayaran'] = $total_semua;
                             </label>
                         </div>
                         <div class="pay">
-                            <input type="radio" id="pay_midtrans" name="metode_pembayaran" value="Midtrans(E-Wallet, Kartu Kredit/Debit, Transfer Bank, QRIS)">
+                            <input type="radio" id="pay_midtrans" name="metode_pembayaran" value="midtrans"<?= $pakai_midtrans ? '' : ' disabled'; ?>>
                             <label class="opt" for="pay_midtrans">
                                 <i class="bi bi-phone"></i>
                                 <strong>Pembayaran fleksibel</strong>
-                                <span>E-wallet, kartu, transfer bank, atau QRIS.</span>
+                                <span><?= $pakai_midtrans ? 'E-wallet, kartu, transfer bank, atau QRIS.' : 'Belum diaktifkan oleh restoran.'; ?></span>
                             </label>
                         </div>
                     </div>
@@ -247,6 +190,3 @@ $_SESSION['total_pembayaran'] = $total_semua;
 </body>
 
 </html>
-<?php
-$conn->close();
-?>

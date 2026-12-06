@@ -21,24 +21,25 @@ if (isset($_POST['update'])) {
     $image = $ad['image_url'];
 
     if (!empty($_FILES['image_url']['name'])) {
-        $ext = strtolower(pathinfo($_FILES['image_url']['name'], PATHINFO_EXTENSION));
-        $valid = in_array($ext, ['jpg', 'jpeg', 'png', 'gif'], true) && @getimagesize($_FILES['image_url']['tmp_name']) !== false;
-        $name = uniqid() . '.' . $ext;
-        if (!$valid) {
-            flash_set('err', 'File harus berupa gambar JPG, PNG, atau GIF.');
+        [$baru, $err] = save_uploaded_image($_FILES['image_url'], 5 * 1024 * 1024);
+        if ($err) {
+            flash_set('err', $err);
             go('edit_ad.php?id=' . $id);
         }
-        if (!move_uploaded_file($_FILES['image_url']['tmp_name'], __DIR__ . '/../img/' . $name)) {
-            flash_set('err', 'Gambar gagal diunggah.');
-            go('edit_ad.php?id=' . $id);
-        }
-        $image = $name;
+        $image = $baru;
     }
 
     // Disimpan apa adanya; di-escape saat ditampilkan (bukan saat disimpan)
     $st = $conn->prepare("UPDATE ads SET title = ?, content = ?, image_url = ?, end_date = ? WHERE id = ?");
     $st->bind_param('ssssi', $title, $content, $image, $end_date, $id);
-    $st->execute() ? flash_set('ok', 'Iklan berhasil diperbarui.') : flash_set('err', 'Iklan gagal diperbarui.');
+    if ($st->execute()) {
+        if ($image !== $ad['image_url']) {
+            remove_image($ad['image_url']);
+        }
+        flash_set('ok', 'Iklan berhasil diperbarui.');
+    } else {
+        flash_set('err', 'Iklan gagal diperbarui.');
+    }
     go('add_ad.php');
 }
 

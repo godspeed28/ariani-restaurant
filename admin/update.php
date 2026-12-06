@@ -2,8 +2,7 @@
 require_once __DIR__ . '/_layout.php';
 
 $id = (int) ($_GET['id'] ?? 0);
-$found = query("SELECT * FROM menu WHERE id = $id");
-$menu = $found[0] ?? null;
+$menu = find_menu($id);
 
 if (!$menu) {
     flash_set('err', 'Menu tidak ditemukan.');
@@ -12,9 +11,8 @@ if (!$menu) {
 
 if (isset($_POST['submit'])) {
     csrf_verify();
-    ubah($_POST) > 0
-        ? flash_set('ok', 'Menu berhasil diperbarui.')
-        : flash_set('err', 'Menu gagal diperbarui. Tidak ada perubahan atau data tidak valid.');
+    $err = menu_update($id, $_POST, $_FILES['gambar'] ?? []);
+    $err ? flash_set('err', $err) : flash_set('ok', 'Menu berhasil diperbarui.');
     go('product.php');
 }
 
