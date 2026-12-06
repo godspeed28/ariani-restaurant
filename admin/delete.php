@@ -1,30 +1,12 @@
 <?php
+require_once __DIR__ . '/_layout.php';
 
-require '../functions.php';
-
-session_start();
-
-// Cek apakah pengguna adalah admin
-if (!isset($_SESSION['role']) || $_SESSION['role'] != 'admin') {
-  // Jika bukan admin, arahkan ke login
-  header('Location: ../post_logout.php');
-  exit();
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    go('product.php');
 }
+csrf_verify();
 
-$id = $_GET["id"];
-
-if (hapus($id) > 0) {
-  echo "
-    <script>
-    alert('data berhasil dihapus!');
-    document.location.href = 'product.php';
-    </script>
-    ";
-} else {
-  echo "
-    <script>
-     alert('data gagal dihapus!');
-      document.location.href = 'product.php';
-     </script>
-    ";
-}
+hapus((int) ($_POST['id'] ?? 0)) > 0
+    ? flash_set('ok', 'Menu berhasil dihapus.')
+    : flash_set('err', 'Menu gagal dihapus.');
+go('product.php');

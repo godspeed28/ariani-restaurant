@@ -13,10 +13,17 @@ if (isset($_SESSION['role']) && !empty($_SESSION['role'])) {
     }
 }
 
-// Cegah caching halaman login
+// Cegah caching halaman
 header("Cache-Control: no-cache, must-revalidate");
 header("Expires: 0");
 header("Pragma: no-cache");
+
+if (!function_exists('h')) {
+    function h($s)
+    {
+        return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
+    }
+}
 
 // Fungsi untuk mendeteksi elemen HTML dalam input
 function containsHtmlTags($input)
@@ -24,106 +31,143 @@ function containsHtmlTags($input)
     return preg_match('/<.*?>/', $input);
 }
 
+$errors = [];
+$username = '';
+$email = '';
+
 // Proses sign up
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    // Ambil data dari form
-    $username = $_POST['username'];
-    $email = $_POST['email'];
-    $password = $_POST['password'];
+    $username = trim($_POST['username'] ?? '');
+    $email = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
 
-    // Cek apakah input mengandung elemen HTML
     if (containsHtmlTags($username) || containsHtmlTags($email) || containsHtmlTags($password)) {
-        echo "
-        <script>
-            alert('Input tidak boleh mengandung elemen HTML. Silakan masukkan data yang valid.');
-            window.location.href = 'signup.php'; // Kembali ke halaman sign up
-        </script>
-        ";
-        exit(); // Hentikan eksekusi script
-    }
-    // Cek apakah username mengandung karakter khusus
-    if (preg_match("/[^a-zA-Z0-9]/", $username)) {
-        // Jika ada karakter khusus
-        echo "<script>alert('Username tidak valid. Harap gunakan hanya huruf dan angka.');
-     window.location.href = 'signup.php';</script> ";
-        exit();
-    }
-    if (strlen($username) < 3 || strlen($username) > 15) {
-        echo "<script>alert('Username harus memiliki panjang karakter 3-15 karakter');
-     window.location.href = 'signup.php';</script> ";
-        exit();
-    }
-
-    // Hash password
-    $password = password_hash($password, PASSWORD_DEFAULT);
-
-    // Cek apakah username atau email sudah ada di database
-    $sql_check = "SELECT * FROM users WHERE username = '$username' OR email = '$email'";
-    $result_check = $conn->query($sql_check);
-
-    if ($result_check->num_rows > 0) {
-        // Cek apakah username atau email sudah digunakan
-        $row = $result_check->fetch_assoc();
-        if ($row['username'] === $username) {
-            echo "
-            <script>
-                alert('Username sudah terdaftar. Silakan pilih username lain.');
-            </script>
-            ";
-        } elseif ($row['email'] === $email) {
-            echo "
-            <script>
-                alert('Email sudah terdaftar. Silakan gunakan email lain.');
-            </script>
-            ";
-        }
+        $errors[] = 'Input tidak boleh mengandung elemen HTML.';
     } else {
-        // Query untuk menyimpan data
-        $sql = "INSERT INTO users (username, email, password) VALUES ('$username', '$email', '$password')";
-
-        if ($conn->query($sql) === TRUE) {
-            // Setelah berhasil sign up, arahkan ke halaman login
-            header('Location: login.php'); // Redirect ke halaman login.php
-            exit(); // Pastikan untuk berhenti setelah pengalihan
-        } else {
-            echo "Error: " . $sql . "<br>" . $conn->error;
+        if (preg_match("/[^a-zA-Z0-9]/", $username)) {
+            $errors[] = 'Username hanya boleh berisi huruf dan angka.';
+        }
+        if (strlen($username) < 3 || strlen($username) > 15) {
+            $errors[] = 'Username harus 3-15 karakter.';
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $errors[] = 'Format email tidak valid.';
+        }
+        if ($password === '') {
+            $errors[] = 'Password tidak boleh kosong.';
         }
     }
-    $conn->close();
-}
 
+    if (!$errors) {
+        // Cek apakah username atau email sudah ada (prepared statement)
+        $stmt = $conn->prepare("SELECT username, email FROM users WHERE username = ? OR email = ?");
+        $stmt->bind_param('ss', $username, $email);
+        $stmt->execute();
+        $result_check = $stmt->get_result();
+
+        while ($row = $result_check->fetch_assoc()) {
+            if ($row['username'] === $username && !in_array('Username sudah terdaftar. Pilih username lain.', $errors)) {
+                $errors[] = 'Username sudah terdaftar. Pilih username lain.';
+            }
+            if ($row['email'] === $email && !in_array('Email sudah terdaftar. Gunakan email lain.', $errors)) {
+                $errors[] = 'Email sudah terdaftar. Gunakan email lain.';
+            }
+        }
+    }
+
+    if (!$errors) {
+        $hash = password_hash($password, PASSWORD_DEFAULT);
+        $stmt = $conn->prepare("INSERT INTO users (username, email, password) VALUES (?, ?, ?)");
+        $stmt->bind_param('sss', $username, $email, $hash);
+
+        if ($stmt->execute()) {
+            $_SESSION['flash_auth'] = 'Akun berhasil dibuat. Silakan masuk.';
+            header('Location: login.php');
+            exit();
+        } else {
+            $errors[] = 'Pendaftaran gagal. Coba lagi beberapa saat lagi.';
+        }
+    }
+}
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="shortcut icon" type="image/png" href="img/garpu.jpg" />
-    <link rel="stylesheet" href="css/style_2.css">
-    <title>Sign Up - Aryani GO</title>
+    <title>Daftar - Aryani GO</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link rel="shortcut icon" type="image/jpeg" href="img/garpu.jpg" />
+    <link rel="stylesheet" href="css/auth.css">
 </head>
 
 <body>
-    <img src="img/bg.png" alt="" class="img-fluid background">
-    <div class="overlay">
-        <div class="container d-flex justify-content-center align-items-center" style="height: 100vh;">
-            <div class="row">
-                <div class="col-12 text-light">
-                    <h2>Sign Up</h2>
-                    <p>Daftar sekarang dan nikmati sajian kami!</p>
-                    <form method="POST" action="signup.php" class="mt-4" autocomplete="off">
-                        Username <input type="text" name="username" class="form-control" placeholder="masukan username" required><br>
-                        Email <input type="email" name="email" class="form-control" placeholder="masukan alamat email" required><br>
-                        Password <input type="password" class="form-control" name="password" placeholder="masukan password" required><br>
-                        <button type="submit" class="btn btn-secondary btn-lg">Sign Up</button>
-                    </form>
-                </div>
+    <main class="auth">
+        <aside class="auth-art">
+            <img src="img/bg.png" alt="">
+            <a class="brand" href="post_logout.php"><img src="img/garpu.jpg" alt=""><span>Aryani GO</span></a>
+            <div class="art-copy">
+                <h2>Daftar sekarang, nikmati sajian kami</h2>
+                <p>Satu akun untuk memesan, membayar, dan melacak pesananmu.</p>
             </div>
-        </div>
-        <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
-        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.min.js"></script>
+        </aside>
+
+        <section class="auth-panel">
+            <div class="auth-box">
+                <a class="back" href="post_logout.php"><i class="bi bi-arrow-left"></i> Kembali</a>
+                <h1>Buat akun</h1>
+                <p class="sub">Gratis dan hanya butuh satu menit.</p>
+
+                <?php if ($errors): ?>
+                    <div class="alert" role="alert">
+                        <i class="bi bi-exclamation-circle-fill"></i>
+                        <ul>
+                            <?php foreach ($errors as $e): ?><li><?= h($e); ?></li><?php endforeach; ?>
+                        </ul>
+                    </div>
+                <?php endif; ?>
+
+                <form method="POST" action="signup.php">
+                    <div class="field">
+                        <label for="username">Username</label>
+                        <div class="control"><input type="text" id="username" name="username" value="<?= h($username); ?>" placeholder="Contoh: aryani21" minlength="3" maxlength="15" pattern="[A-Za-z0-9]{3,15}" autocomplete="username" required autofocus></div>
+                        <span class="hint">3-15 karakter, hanya huruf dan angka.</span>
+                    </div>
+                    <div class="field">
+                        <label for="email">Email</label>
+                        <div class="control"><input type="email" id="email" name="email" value="<?= h($email); ?>" placeholder="nama@email.com" autocomplete="email" required></div>
+                    </div>
+                    <div class="field">
+                        <label for="password">Password</label>
+                        <div class="control has-btn">
+                            <input type="password" id="password" name="password" placeholder="Buat password" autocomplete="new-password" required>
+                            <button type="button" class="toggle-pw" aria-label="Tampilkan password" aria-pressed="false"><i class="bi bi-eye"></i></button>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Buat akun</button>
+                </form>
+
+                <p class="switch">Sudah punya akun? <a href="login.php">Masuk</a></p>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        document.querySelectorAll('.toggle-pw').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var input = b.parentElement.querySelector('input');
+                var show = input.type === 'password';
+                input.type = show ? 'text' : 'password';
+                b.setAttribute('aria-pressed', show);
+                b.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+                b.firstElementChild.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+            });
+        });
+    </script>
 </body>
 
 </html>

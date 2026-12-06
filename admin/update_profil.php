@@ -1,68 +1,60 @@
 <?php
-require '../functions.php';
-session_start();
+require_once __DIR__ . '/_layout.php';
 
-// Validasi session
-if (!isset($_SESSION['username']) || !isset($_SESSION['email']) || !isset($_SESSION['role'])) {
-    header('Location: ../post_logout.php');
-    exit;
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    go('profil.php');
+}
+csrf_verify();
+
+$username = trim($_POST['username'] ?? '');
+$email = trim($_POST['email'] ?? '');
+$password = $_POST['password'] ?? ''; // tidak di-strip: karakter apa pun boleh dipakai di password
+
+// Ambil id admin yang sedang login
+$st = $conn->prepare("SELECT id FROM users WHERE username = ? AND role = 'admin'");
+$st->bind_param('s', $_SESSION['username']);
+$st->execute();
+$me = $st->get_result()->fetch_assoc();
+if (!$me) {
+    go('../post_logout.php');
+}
+$id = (int) $me['id'];
+
+$error = null;
+if (!preg_match('/^[a-zA-Z0-9]{3,15}$/', $username)) {
+    $error = 'Nama harus 3-15 karakter dan hanya berisi huruf dan angka.';
+} elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    $error = 'Email tidak valid.';
+} elseif ($password !== '' && strlen($password) < 6) {
+    $error = 'Password baru minimal 6 karakter.';
+} else {
+    $st = $conn->prepare("SELECT username FROM users WHERE (username = ? OR email = ?) AND id != ? LIMIT 1");
+    $st->bind_param('ssi', $username, $email, $id);
+    $st->execute();
+    if ($dup = $st->get_result()->fetch_assoc()) {
+        $error = ($dup['username'] === $username) ? 'Nama sudah dipakai akun lain.' : 'Email sudah dipakai akun lain.';
+    }
 }
 
-$username = $_SESSION['username'];
-
-// Fungsi untuk validasi input
-function sanitize_input($input) {
-    return strip_tags(trim($input));
+if ($error) {
+    flash_set('err', $error);
+    go('profil.php');
 }
 
-// Cek apakah form sudah disubmit
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    // Ambil dan sanitasi data yang dikirim melalui POST
-    $newUsername = sanitize_input($_POST['username']);
-    $newEmail = sanitize_input($_POST['email']);
-    $newPassword = isset($_POST['password']) ? sanitize_input($_POST['password']) : '';
-
-    // Validasi tambahan jika diperlukan (misalnya, format email)
-    if (!filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
-        echo "<script>alert('Email tidak valid.'); window.location.href = 'profil.php';</script>";
-        exit;
-    }
-
-    // Proses password jika ada perubahan
-    if (!empty($newPassword)) {
-        // Hash password baru
-        $hashedPassword = password_hash($newPassword, PASSWORD_DEFAULT);
-    }
-
-    // Update query
-    if (isset($hashedPassword)) {
-        // Jika password baru diubah
-        $sql = "UPDATE users SET username = ?, email = ?, password = ? WHERE username = ? AND role = 'admin'";
-        $stmt = $conn->prepare($sql);
-        $stmt->bind_param('ssss', $newUsername, $newEmail, $hashedPassword, $username);
-    } else {
-        // Jika password tidak diubah
-        $sql = "UPDATE users SET username = ?, email = ? WHERE username = ? AND role = 'admin'";
-        $stmt = $conn->prepare($sql);
-        $stmt->bind_param('sss', $newUsername, $newEmail, $username);
-    }
-
-    // Eksekusi query
-    if ($stmt->execute()) {
-        // Update session jika username atau email berubah
-        $_SESSION['username'] = $newUsername;
-        $_SESSION['email'] = $newEmail;
-
-        // Redirect atau memberi tahu pengguna
-        echo "<script>alert('Profil berhasil diperbarui.'); window.location.href = 'profil.php';</script>";
-    } else {
-        echo "Terjadi kesalahan saat memperbarui profil.";
-    }
-
-    // Tutup statement
-    $stmt->close();
+if ($password !== '') {
+    $hash = password_hash($password, PASSWORD_DEFAULT);
+    $st = $conn->prepare("UPDATE users SET username = ?, email = ?, password = ? WHERE id = ?");
+    $st->bind_param('sssi', $username, $email, $hash, $id);
+} else {
+    $st = $conn->prepare("UPDATE users SET username = ?, email = ? WHERE id = ?");
+    $st->bind_param('ssi', $username, $email, $id);
 }
 
-// Tutup koneksi
-$conn->close();
-?>
+if ($st->execute()) {
+    $_SESSION['username'] = $username;
+    $_SESSION['email'] = $email;
+    flash_set('ok', 'Profil berhasil diperbarui.');
+} else {
+    flash_set('err', 'Profil gagal diperbarui.');
+}
+go('profil.php');

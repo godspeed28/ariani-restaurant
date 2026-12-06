@@ -14,18 +14,21 @@ if (empty($_SESSION['keranjang'])) {
     exit;
 }
 
+function rp_fmt($angka)
+{
+    return 'Rp' . number_format((float) $angka, 0, ',', '.');
+}
+
 $servername = "localhost";
 $username = "root";
 $password = "";
-$dbname = "wm_aryani";
+$dbname = "db_resto";
 
 $conn = new mysqli($servername, $username, $password, $dbname);
 
 if ($conn->connect_error) {
     die("Connection failed: " . $conn->connect_error);
 }
-
-$total = 0;
 
 $keranjang = $_SESSION['keranjang'];
 $stok_kurang = [];
@@ -53,14 +56,51 @@ foreach ($keranjang as $id_produk => $item) {
 }
 
 if (!empty($stok_kurang)) {
-    // Kosongkan keranjang belanja setelah proses checkout
     unset($_SESSION['keranjang']);
-    // Tampilkan pesan error jika stok kurang
     echo "<script>alert('Beberapa produk melebihi stok yang tersedia. Mohon periksa kembali.');
-    window.location.href = 'menu.php';
-    </script>";
+    window.location.href = 'menu.php';</script>";
+    $conn->close();
+    exit;
 }
 
+// Ambil harga terbaru dari database untuk setiap item
+$rows = [];
+$total = 0;
+$jumlah_item = 0;
+
+foreach ($keranjang as $id_produk => $item) {
+    $sql = "SELECT * FROM menu WHERE id = ?";
+    $stmt = $conn->prepare($sql);
+    $stmt->bind_param('i', $id_produk);
+    $stmt->execute();
+    $result = $stmt->get_result();
+
+    if ($result->num_rows > 0) {
+        $produk = $result->fetch_assoc();
+        $harga_produk = (float) $produk['harga'];
+        $kuantitas = (int) $item['kuantitas'];
+        $total_harga = $harga_produk * $kuantitas;
+        $total += $total_harga;
+        $jumlah_item += $kuantitas;
+
+        $rows[] = [
+            'nama' => htmlspecialchars($produk['nama']),
+            'harga' => $harga_produk,
+            'kuantitas' => $kuantitas,
+            'total' => $total_harga,
+        ];
+    }
+}
+
+if (empty($rows)) {
+    echo "<script>alert('Produk di keranjang sudah tidak tersedia.'); window.location.href = 'menu.php';</script>";
+    $conn->close();
+    exit;
+}
+
+$ongkir = 7000;
+$total_semua = $total + $ongkir;
+$_SESSION['total_pembayaran'] = $total_semua;
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -69,156 +109,144 @@ if (!empty($stok_kurang)) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Checkout - Aryani GO</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons/font/bootstrap-icons.css" rel="stylesheet">
-    <link rel="shortcut icon" type="/image/png" href="../img/garpu.jpg" />
-    <style>
-        body {
-            background-color: #f8f9fa;
-            color: #333;
-            font-family: 'Arial', sans-serif;
-        }
-
-        .card {
-            border: none;
-            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-        }
-
-        .card-header {
-            background-color: #343A40;
-            color: white;
-        }
-
-        .btn-success {
-            background-color: #ff7f00;
-            border-color: #ff7f00;
-        }
-
-        .btn-success:hover {
-            background-color: #e66d00;
-            border-color: #e66d00;
-        }
-
-        .menu-table th,
-        .menu-table td {
-            vertical-align: middle;
-            text-align: center;
-        }
-
-        .footer {
-            background-color: #343A40;
-            color: white;
-            padding: 10px 0;
-        }
-
-        .footer small {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-        }
-
-        .footer small i {
-            margin-right: 5px;
-        }
-    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link rel="shortcut icon" type="image/jpeg" href="../img/garpu.jpg" />
+    <link rel="stylesheet" href="cart.css">
 </head>
 
 <body>
-    <div class="container my-5">
-        <div class="card">
-            <div class="card-header d-flex align-items-center">
-                <img src="../img/garpu.jpg" alt="Logo" style="width:50px; border-radius:50%; margin-right:15px;">
-                <h4 class="mb-0">Aryani GO</h4>
-            </div>
-            <div class="card-body">
-                <h5 class="mb-4"><i class="fas fa-shopping-cart"></i> Rincian Pesanan Anda</h5>
-                <table class="table table-striped menu-table">
-                    <thead>
-                        <tr>
-                            <th>Nama Produk</th>
-                            <th>Harga</th>
-                            <th>Jumlah</th>
-                            <th>Total</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php
-                        foreach ($_SESSION['keranjang'] as $id_produk => $item):
-                            $sql = "SELECT * FROM menu WHERE id = ?";
-                            $stmt = $conn->prepare($sql);
-                            $stmt->bind_param('i', $id_produk);
-                            $stmt->execute();
-                            $result = $stmt->get_result();
-
-                            if ($result->num_rows > 0):
-                                $produk = $result->fetch_assoc();
-                                $nama_produk = htmlspecialchars($produk['nama']);
-                                $harga_produk = (float) $produk['harga'];
-                                $kuantitas = (int) $item['kuantitas'];
-                                $total_harga = $harga_produk * $kuantitas;
-                                $total += $total_harga;
-                        ?>
-                                <tr>
-                                    <td><?= $nama_produk ?></td>
-                                    <td>Rp <?= number_format($harga_produk, 0, ',', '.') ?></td>
-                                    <td><?= $kuantitas ?></td>
-                                    <td>Rp <?= number_format($total_harga, 0, ',', '.') ?></td>
-                            <?php endif;
-                        endforeach; ?>
-                            <?php
-                            $total_semua = $total + 7000;
-                            ?>
-                                </tr>
-                                <tr>
-                                    <td colspan="3" class="text-end fw-bold">Biaya Pengiriman</td>
-                                    <td class="fw-bold">Rp. 7.000</td>
-                                </tr>
-                                <tr>
-                                    <td colspan="3" class="text-end fw-bold">Total Pembayaran</td>
-                                    <td class="fw-bold">Rp <?= number_format($total_semua, 0, ',', '.') ?></td>
-                                    <?php 
-                                   
-                                    $_SESSION['total_pembayaran'] = $total_semua;?>
-                                </tr>
-                    </tbody>
-                </table>
-
-                <form action="proses_checkout.php" method="POST" class="mt-4">
-                    <div class="mb-3">
-                        <label for="nama_penerima" class="form-label"><i class="fas fa-user"></i> Nama Penerima</label>
-                        <input type="text" id="nama_penerima" name="nama_penerima" class="form-control" placeholder="Masukkan nama penerima" required>
-                    </div>
-                    <div class="mb-3">
-                        <label for="telepon" class="form-label"><i class="fas fa-phone"></i> Nomor Telepon</label>
-                        <input type="tel" id="telepon" name="telepon" class="form-control" placeholder="Masukkan nomor telepon" required>
-                    </div>
-                    <div class="mb-3">
-                        <label for="alamat" class="form-label"><i class="fas fa-map-marker-alt"></i> Alamat Pengiriman</label>
-                        <textarea id="alamat" name="alamat" class="form-control" rows="4" placeholder="Masukkan alamat pengiriman" required></textarea>
-                    </div>
-                    <div class="mb-3">
-                        <label for="metode_pembayaran" class="form-label"><i class="fas fa-credit-card"></i> Metode Pembayaran</label>
-                        <select id="metode_pembayaran" name="metode_pembayaran" class="form-select" required>
-                            <option value="" disabled selected>Pilih metode pembayaran</option>
-                            <option value="COD">Cash On Delivery (COD)</option>
-                            <option value="Midtrans(E-Wallet, Kartu Kredit/Debit, Transfer Bank, QRIS)">Pembayaran Fleksibel</option> <!-- Add this option -->
-                        </select>
-                    </div>
-                    <button id="bayarButton" type="submit" class="btn btn-success d-block w-100"><i class="fas fa-check-circle"></i> Konfirmasi Pembelian</button>
-                </form>
-            </div>
-            <div class="footer text-center">
-                <small> <i class="bi bi-emoji-smile-fill text-warning"></i> Terima kasih telah berbelanja di Aryani GO</small>
-            </div>
+    <header class="topbar">
+        <div class="wrap topbar-in">
+            <a class="brand" href="menu.php">
+                <img src="../img/garpu.jpg" alt="">
+                <span>Aryani GO</span>
+            </a>
+            <a class="back" href="add_cart.php"><i class="bi bi-arrow-left"></i> Keranjang</a>
         </div>
-    </div>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    </header>
+
+    <main class="wrap">
+        <div class="page-head">
+            <div>
+                <h1>Checkout</h1>
+                <p>Isi data pengiriman, lalu pilih cara bayar.</p>
+            </div>
+            <ol class="steps" aria-label="Langkah pemesanan">
+                <li class="done"><span>Keranjang</span></li>
+                <li class="current" aria-current="step"><span>Detail pesanan</span></li>
+                <li><span>Pembayaran</span></li>
+            </ol>
+        </div>
+
+        <div class="layout">
+            <form action="proses_checkout.php" method="POST" class="panel form-panel" id="formCheckout">
+                <fieldset class="fsec">
+                    <legend>Penerima</legend>
+                    <div class="field">
+                        <label for="nama_penerima">Nama penerima</label>
+                        <input type="text" id="nama_penerima" name="nama_penerima" placeholder="Nama lengkap" autocomplete="name" required>
+                    </div>
+                    <div class="field">
+                        <label for="telepon">Nomor telepon</label>
+                        <input type="tel" id="telepon" name="telepon" placeholder="08xxxxxxxxxx" inputmode="tel" autocomplete="tel" required>
+                    </div>
+                </fieldset>
+
+                <fieldset class="fsec">
+                    <legend>Alamat pengiriman</legend>
+                    <div class="field">
+                        <label for="alamat">Alamat lengkap</label>
+                        <textarea id="alamat" name="alamat" rows="4" placeholder="Jalan, nomor rumah, RT/RW, patokan" autocomplete="street-address" required></textarea>
+                    </div>
+                </fieldset>
+
+                <fieldset class="fsec">
+                    <legend>Metode pembayaran</legend>
+                    <div class="pay-grid">
+                        <div class="pay">
+                            <input type="radio" id="pay_cod" name="metode_pembayaran" value="COD" required>
+                            <label class="opt" for="pay_cod">
+                                <i class="bi bi-cash-coin"></i>
+                                <strong>Bayar di tempat (COD)</strong>
+                                <span>Bayar tunai saat pesanan tiba.</span>
+                            </label>
+                        </div>
+                        <div class="pay">
+                            <input type="radio" id="pay_midtrans" name="metode_pembayaran" value="Midtrans(E-Wallet, Kartu Kredit/Debit, Transfer Bank, QRIS)">
+                            <label class="opt" for="pay_midtrans">
+                                <i class="bi bi-phone"></i>
+                                <strong>Pembayaran fleksibel</strong>
+                                <span>E-wallet, kartu, transfer bank, atau QRIS.</span>
+                            </label>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <button id="bayarButton" type="submit" class="btn btn-primary">
+                    <i class="bi bi-check2-circle"></i> Konfirmasi pembelian
+                </button>
+            </form>
+
+            <aside class="receipt-wrap" aria-label="Rincian pesanan">
+                <div class="receipt">
+                    <div class="r-head">
+                        <img src="../img/garpu.jpg" alt="">
+                        <div>
+                            <b>Aryani GO</b>
+                            <small>Rincian pesanan, <?= $jumlah_item; ?> item</small>
+                        </div>
+                    </div>
+
+                    <ul class="r-items">
+                        <?php foreach ($rows as $r): ?>
+                            <li>
+                                <span class="n"><?= $r['kuantitas']; ?>&times; <?= $r['nama']; ?></span>
+                                <span class="p"><?= rp_fmt($r['total']); ?></span>
+                                <?php if ($r['kuantitas'] > 1): ?>
+                                    <span class="u"><?= rp_fmt($r['harga']); ?> per porsi</span>
+                                <?php endif; ?>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+
+                    <div class="r-sum">
+                        <div class="sum-row"><span>Subtotal</span><b><?= rp_fmt($total); ?></b></div>
+                        <div class="sum-row"><span>Biaya pengiriman</span><b><?= rp_fmt($ongkir); ?></b></div>
+                        <div class="sum-total">
+                            <span>Total pembayaran</span>
+                            <strong><?= rp_fmt($total_semua); ?></strong>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </main>
+
+    <p class="foot"><i class="bi bi-emoji-smile-fill"></i>Terima kasih telah berbelanja di Aryani GO</p>
+
+    <script>
+        // Cegah pesanan terkirim dua kali jika tombol ditekan berulang
+        (function () {
+            var form = document.getElementById('formCheckout');
+            var btn = document.getElementById('bayarButton');
+            var label = btn.innerHTML;
+            form.addEventListener('submit', function () {
+                setTimeout(function () {
+                    btn.disabled = true;
+                    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Memproses pesanan...';
+                }, 0);
+            });
+            window.addEventListener('pageshow', function (e) {
+                if (e.persisted) { btn.disabled = false; btn.innerHTML = label; }
+            });
+        })();
+    </script>
 </body>
 
 </html>
-
-
 <?php
 $conn->close();
 ?>

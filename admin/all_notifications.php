@@ -1,58 +1,30 @@
 <?php
-session_start();
+require_once __DIR__ . '/_layout.php';
 
-$servername = "localhost";
-$username = "root";
-$password = "";
-$dbname = "wm_aryani";
+$all = $conn->query("SELECT * FROM notifications ORDER BY created_at DESC")->fetch_all(MYSQLI_ASSOC);
 
-$conn = new mysqli($servername, $username, $password, $dbname);
-
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
-}
-
-// Ambil semua notifikasi
-$notif_sql = "SELECT * FROM notifications ORDER BY created_at DESC";
-$result = $conn->query($notif_sql);
+admin_header('Notifikasi', '');
 ?>
-<!DOCTYPE html>
-<html lang="en">
+<div class="page-head"><div><h2>Semua notifikasi</h2><p>Riwayat pemberitahuan terbaru di atas.</p></div></div>
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Semua Notifikasi - Aryani GO</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
-    <link rel="shortcut icon" type="image/png" href="../img/garpu.jpg" />
-</head>
-
-<body>
-    <div class="container my-5">
-        <style>
-            .text-start {
-                font-family: 'Oswald', cursive;
-            }
-        </style>
-        <h4 class="text-start"><i class="fas fa-bell"></i> Semua Notifikasi</h4>
-        <div class="list-group">
-            <?php while ($row = $result->fetch_assoc()): ?>
-                <div class="list-group-item">
-                    <p><?= $cleanedText = html_entity_decode($row['message']) ?></p>
-                    <small class="text-muted"><?= $row['created_at'] ?></small>
-                    <span class="badge <?= $row['status'] == 'unread' ? 'bg-danger' : 'bg-success' ?>">
-                        <?= $row['status'] == 'unread' ? 'Belum Dibaca' : '<i class="fas fa-envelope-open"></i> Sudah Dibaca' ?>
-                    </span>
-                </div>
-            <?php endwhile; ?>
-            <?php if ($result->num_rows == 0): ?>
-                <div class="alert alert-info">Tidak ada notifikasi.</div>
-            <?php endif; ?>
+<section class="panel">
+    <?php if (!$all): ?>
+        <div class="empty">Belum ada notifikasi.</div>
+    <?php else: ?>
+        <div class="table-responsive">
+            <table class="tbl">
+                <thead><tr><th>Pesan</th><th>Waktu</th><th>Status</th></tr></thead>
+                <tbody>
+                    <?php foreach ($all as $n): ?>
+                        <tr>
+                            <td><?= e(html_entity_decode($n['message'])) ?></td>
+                            <td style="white-space:nowrap"><?= e($n['created_at']) ?></td>
+                            <td><span class="pill <?= $n['status'] === 'unread' ? 'b-warn' : 'b-ok' ?>"><?= $n['status'] === 'unread' ? 'Belum dibaca' : 'Sudah dibaca' ?></span></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
         </div>
-    </div>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-
-</html>
+    <?php endif; ?>
+</section>
+<?php admin_footer();

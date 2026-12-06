@@ -1,11 +1,18 @@
 <?php
-// mark_all_read.php
-require '../functions.php'; // Ganti dengan file koneksi database Anda
+require_once __DIR__ . '/_auth.php';
+require_once __DIR__ . '/../functions.php';
 
-$query = "UPDATE notifications SET status = 'read' WHERE status = 'unread'";
-if (mysqli_query($conn, $query)) {
+header('Content-Type: application/json; charset=utf-8');
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !hash_equals($_SESSION['csrf'] ?? '', $_POST['csrf'] ?? '')) {
+    http_response_code(403);
+    echo json_encode(['status' => 'error', 'message' => 'Permintaan tidak valid.']);
+    exit;
+}
+
+if ($conn->query("UPDATE notifications SET status = 'read' WHERE status = 'unread'")) {
     echo json_encode(['status' => 'success']);
 } else {
-    echo json_encode(['status' => 'error', 'message' => mysqli_error($conn)]);
+    http_response_code(500);
+    echo json_encode(['status' => 'error', 'message' => 'Gagal memperbarui notifikasi.']);
 }
-?>

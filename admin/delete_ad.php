@@ -1,17 +1,13 @@
 <?php
-require '../functions.php';
+require_once __DIR__ . '/_layout.php';
 
-if (isset($_GET['id'])) {
-    $id = $_GET['id'];
-
-    // Hapus iklan berdasarkan ID
-    $query = "DELETE FROM ads WHERE id = ?";
-    $stmt = $conn->prepare($query);
-    $stmt->bind_param("i", $id);
-
-    if ($stmt->execute()) {
-        echo "<script>alert('Iklan berhasil dihapus!'); window.location.href = 'add_ad.php';</script>";
-    } else {
-        echo "<script>alert('Gagal menghapus iklan: " . $conn->error . "'); window.history.back();</script>";
-    }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    go('add_ad.php');
 }
+csrf_verify();
+
+$id = (int) ($_POST['id'] ?? 0);
+$st = $conn->prepare("DELETE FROM ads WHERE id = ?");
+$st->bind_param('i', $id);
+$st->execute() ? flash_set('ok', 'Iklan berhasil dihapus.') : flash_set('err', 'Iklan gagal dihapus.');
+go('add_ad.php');

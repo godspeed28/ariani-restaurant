@@ -18,70 +18,119 @@ header("Cache-Control: no-cache, must-revalidate");
 header("Expires: 0");
 header("Pragma: no-cache");
 
+if (!function_exists('h')) {
+    function h($s)
+    {
+        return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
+    }
+}
+
+$error = '';
+$username = '';
+
+// Pesan sukses dari halaman daftar
+$info = $_SESSION['flash_auth'] ?? '';
+unset($_SESSION['flash_auth']);
+
 // Proses login
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    // Ambil data dari form
-    $username = $_POST['username'];
-    $password = $_POST['password'];
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
 
-    // Query untuk mencari user
-    $sql = "SELECT * FROM users WHERE username = '$username' AND role = 'user'";
-    $result = $conn->query($sql);
+    // Cari user (prepared statement, aman dari SQL injection)
+    $stmt = $conn->prepare("SELECT * FROM users WHERE username = ? AND role = 'user'");
+    $stmt->bind_param('s', $username);
+    $stmt->execute();
+    $result = $stmt->get_result();
 
     if ($result->num_rows > 0) {
-        // User ditemukan, cek password
         $row = $result->fetch_assoc();
         if (password_verify($password, $row['password'])) {
-            // Login sukses, simpan informasi ke session
-            $_SESSION['user_id'] = $row['id']; // Simpan user_id dari database ke session
-            $_SESSION['username'] = $username;
+            session_regenerate_id(true);
+            $_SESSION['user_id'] = $row['id'];
+            $_SESSION['username'] = $row['username'];
             $_SESSION['role'] = 'user';
 
-            // Setelah berhasil login, arahkan ke halaman dashboard
-            header('Location: index.php'); // Redirect ke halaman dashboard.php
-            exit(); // Pastikan untuk berhenti setelah pengalihan
-        } else {
-            echo "<script>alert('Password salah!');</script>";
+            header('Location: index.php');
+            exit();
         }
-    } else {
-        echo "<script>alert('Username tidak ditemukan!');</script>";
     }
 
-    $conn->close();
+    // Pesan sengaja sama agar tidak membocorkan username mana yang terdaftar
+    $error = 'Username atau password salah.';
 }
 ?>
-
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="shortcut icon" type="image/png" href="img/garpu.jpg" />
-    <link rel="stylesheet" href="css/style_2.css">
-    <title>Login - Aryani GO</title>
+    <title>Masuk - Aryani GO</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link rel="shortcut icon" type="image/jpeg" href="img/garpu.jpg" />
+    <link rel="stylesheet" href="css/auth.css">
 </head>
 
 <body>
-    <img src="img/bg.png" alt="" class="img-fluid background">
-    <div class="overlay">
-        <div class="container d-flex justify-content-center align-items-center" style="height: 100vh;">
-            <div class="row">
-                <div class="col-12 text-light">
-                    <h2>Login</h2>
-                    <p>Silahkan masukan username dan password!</p>
-                    <form method="POST" action="login.php" class="mb-3" autocomplete="off">
-                        Username <input type="text" name="username" class="form-control" placeholder="masukan username" required><br>
-                        Password <input type="password" class="form-control" name="password" placeholder="masukan password" required><br>
-                        <button type="submit" class="btn btn-primary btn-lg">Login</button>
-                    </form>
-                </div>
+    <main class="auth">
+        <aside class="auth-art">
+            <img src="img/header2.jpg" alt="">
+            <a class="brand" href="post_logout.php"><img src="img/garpu.jpg" alt=""><span>Aryani GO</span></a>
+            <div class="art-copy">
+                <h2>Hangatkan harimu di Rumah Makan Aryani</h2>
+                <p>Masuk untuk memesan menu favoritmu dan lacak pesanan.</p>
             </div>
-        </div>
-    </div>
-    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.min.js"></script>
+        </aside>
+
+        <section class="auth-panel">
+            <div class="auth-box">
+                <a class="back" href="post_logout.php"><i class="bi bi-arrow-left"></i> Kembali</a>
+                <h1>Masuk</h1>
+                <p class="sub">Masukkan username dan password Anda.</p>
+
+                <?php if ($info): ?>
+                    <div class="alert ok" role="status"><i class="bi bi-check-circle-fill"></i><span><?= h($info); ?></span></div>
+                <?php endif; ?>
+                <?php if ($error): ?>
+                    <div class="alert" role="alert"><i class="bi bi-exclamation-circle-fill"></i><span><?= h($error); ?></span></div>
+                <?php endif; ?>
+
+                <form method="POST" action="login.php">
+                    <div class="field">
+                        <label for="username">Username</label>
+                        <div class="control"><input type="text" id="username" name="username" value="<?= h($username); ?>" placeholder="Username Anda" autocomplete="username" required<?= $username === '' ? ' autofocus' : ''; ?>></div>
+                    </div>
+                    <div class="field">
+                        <label for="password">Password</label>
+                        <div class="control has-btn">
+                            <input type="password" id="password" name="password" placeholder="Password Anda" autocomplete="current-password" required<?= $username !== '' ? ' autofocus' : ''; ?>>
+                            <button type="button" class="toggle-pw" aria-label="Tampilkan password" aria-pressed="false"><i class="bi bi-eye"></i></button>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Masuk</button>
+                </form>
+
+                <p class="switch">Belum punya akun? <a href="signup.php">Daftar sekarang</a></p>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        document.querySelectorAll('.toggle-pw').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var input = b.parentElement.querySelector('input');
+                var show = input.type === 'password';
+                input.type = show ? 'text' : 'password';
+                b.setAttribute('aria-pressed', show);
+                b.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+                b.firstElementChild.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+            });
+        });
+    </script>
 </body>
 
 </html>

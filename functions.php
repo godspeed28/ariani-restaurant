@@ -1,7 +1,7 @@
 <?php
 
 //koneksi ke database
-$conn = mysqli_connect("localhost", "root", "", "WM_Aryani");
+$conn = mysqli_connect("localhost", "root", "", "db_resto");
 
 function query($query)
 {
